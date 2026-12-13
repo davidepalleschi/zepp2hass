@@ -9,9 +9,11 @@ This module provides the central data coordinator that:
 from __future__ import annotations
 
 import logging
+from functools import cached_property
 from typing import Any, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
@@ -69,15 +71,6 @@ class ZeppDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=device_name,
         )
 
-        # Child DeviceInfo for Workout Tracker
-        self._workout_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"{self.entry_id}_workout")},
-            name=f"{device_name} Workout",
-            manufacturer=DEFAULT_MANUFACTURER,
-            model="Workout Tracker",
-            via_device=(DOMAIN, self.entry_id),
-        )
-
         # Cached computed data (invalidated on each update)
         self._sorted_workout_history: list[dict[str, Any]] | None = None
 
@@ -89,13 +82,19 @@ class ZeppDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         return self._device_info
 
-    @property
+    @cached_property
     def workout_device_info(self) -> DeviceInfo:
-        """Return device info for workout entities.
-        
-        Links as a child device to the main watch.
-        """
-        return self._workout_device_info
+        """Return workout device info after the main watch is registered."""
+        watch_device_id = dr.async_get_device_id_by_identifier(
+            self.hass, (DOMAIN, self.entry_id), config_entry_id=self.entry_id
+        )
+        return DeviceInfo(
+            identifiers={(DOMAIN, f"{self.entry_id}_workout")},
+            name=f"{self.device_name} Workout",
+            manufacturer=DEFAULT_MANUFACTURER,
+            model="Workout Tracker",
+            via_device_id=watch_device_id,
+        )
 
     @property
     def sorted_workout_history(self) -> list[dict[str, Any]]:
