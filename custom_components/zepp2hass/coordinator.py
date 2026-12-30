@@ -16,6 +16,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DOMAIN, DEFAULT_MANUFACTURER, DEFAULT_MODEL
+from .sensors.formatters import to_number
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -42,6 +43,7 @@ class ZeppDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hass: HomeAssistant,
         config_entry: ConfigEntry,
         device_name: str,
+        device_id: str,
     ) -> None:
         """Initialize the coordinator.
 
@@ -49,6 +51,7 @@ class ZeppDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass: Home Assistant instance
             config_entry: Config entry for this device
             device_name: Human-readable device name
+            device_id: Device registry id of the watch
         """
         super().__init__(
             hass,
@@ -75,11 +78,15 @@ class ZeppDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{device_name} Workout",
             manufacturer=DEFAULT_MANUFACTURER,
             model="Workout Tracker",
-            via_device=(DOMAIN, self.entry_id),
+            via_device_id=device_id,
         )
 
         # Cached computed data (invalidated on each update)
         self._sorted_workout_history: list[dict[str, Any]] | None = None
+
+        # Last known battery state, used to infer charging
+        self._last_battery_level: int | float | None = None
+        self._is_charging = False
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -104,7 +111,8 @@ class ZeppDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Results are cached until new data arrives via async_set_updated_data.
 
         Returns:
-            List of workout dicts sorted by startTime descending
+            List of workout dicts sorted by startTime descending, without
+            malformed entries
         """
         if self._sorted_workout_history is not None:
             return self._sorted_workout_history
@@ -112,35 +120,23 @@ class ZeppDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self.data:
             return []
 
-        history = self.data.get("workout", {}).get("history", [])
-        if not history:
-            self._sorted_workout_history = []
-            return []
+        workout = self.data.get("workout")
+        history = workout.get("history") if isinstance(workout, dict) else None
+        if not isinstance(history, list):
+            history = []
 
         self._sorted_workout_history = sorted(
-            history,
-            key=lambda x: x.get("startTime", 0),
+            (item for item in history if isinstance(item, dict)),
+            key=lambda item: to_number(item.get("startTime")) or 0,
             reverse=True,
         )
         return self._sorted_workout_history
 
     @property
     def last_workout(self) -> dict[str, Any] | None:
-        """Get the most recent workout.
-
-        Uses max() for O(n) efficiency instead of sorting O(n log n).
-
-        Returns:
-            Most recent workout dict or None if no workouts
-        """
-        if not self.data:
-            return None
-
-        history = self.data.get("workout", {}).get("history", [])
-        if not history:
-            return None
-
-        return max(history, key=lambda x: x.get("startTime", 0))
+        """Get the most recent workout, or None if there are no workouts."""
+        history = self.sorted_workout_history
+        return history[0] if history else None
 
     @callback
     def async_set_updated_data(self, data: dict[str, Any]) -> None:
@@ -155,28 +151,35 @@ class ZeppDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Invalidate cached computed data
         self._sorted_workout_history = None
 
-        # Infer battery charging state
-        battery_data = data.get("battery", {})
-        new_battery = battery_data.get("current")
-        
-        # If the payload explicitly contains charging state, use it
-        if "is_charging" in battery_data:
-            self._is_charging = bool(battery_data["is_charging"])
-        elif new_battery is not None:
-            # Otherwise, infer it from battery level changes
-            last_battery = getattr(self, "_last_battery_level", None)
-            if last_battery is not None:
-                if new_battery > last_battery:
-                    self._is_charging = True
-                elif new_battery < last_battery:
-                    self._is_charging = False
-            self._last_battery_level = new_battery
-            
-            # Inject the inferred state into the data payload
-            battery_data["is_charging"] = getattr(self, "_is_charging", False)
+        battery = data.get("battery")
+        if isinstance(battery, dict):
+            self._update_charging_state(battery)
 
         # Delegate to parent to store data and notify listeners
         super().async_set_updated_data(data)
+
+    def _update_charging_state(self, battery: dict[str, Any]) -> None:
+        """Add the charging state to the battery data if the watch did not send it.
+
+        Args:
+            battery: Battery section of the payload, modified in place
+        """
+        # If the payload explicitly contains charging state, use it
+        if "is_charging" in battery:
+            self._is_charging = bool(battery["is_charging"])
+            return
+
+        # Otherwise, infer it from battery level changes
+        level = to_number(battery.get("current"))
+        if level is None:
+            return
+        if self._last_battery_level is not None:
+            if level > self._last_battery_level:
+                self._is_charging = True
+            elif level < self._last_battery_level:
+                self._is_charging = False
+        self._last_battery_level = level
+        battery["is_charging"] = self._is_charging
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Return cached data (no polling - data pushed via webhook).

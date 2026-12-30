@@ -22,6 +22,14 @@ if TYPE_CHECKING:
     from ..coordinator import ZeppDataUpdateCoordinator
 
 
+def _sport_name(workout: dict[str, Any]) -> str:
+    """Return the sport name of a workout, or "Unknown" without a sport type."""
+    sport_type = workout.get("sportType")
+    if not sport_type or not isinstance(sport_type, (int, str)) or sport_type is True:
+        return "Unknown"
+    return format_sport_type(sport_type)
+
+
 class WorkoutStatusSensor(ZeppSensorBase):
     """Workout Status sensor with training load as main value.
 
@@ -60,7 +68,7 @@ class WorkoutStatusSensor(ZeppSensorBase):
     def native_value(self) -> Any:
         """Return the training load value."""
         training_load, found = self._get_value(self._TRAINING_LOAD_PATH)
-        return training_load if found else None
+        return self._valid_or_none(training_load) if found else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -116,8 +124,7 @@ class WorkoutLastSensor(ZeppSensorBase):
         if not last_workout:
             return None
 
-        sport_type_id = last_workout.get("sportType")
-        return format_sport_type(sport_type_id) if sport_type_id else "Unknown"
+        return _sport_name(last_workout)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -149,7 +156,6 @@ class WorkoutHistorySensor(ZeppSensorBase):
     """
 
     _MAX_RECENT_WORKOUTS = 10
-    _SECTION = "workout"
 
     def __init__(
         self,
@@ -170,17 +176,14 @@ class WorkoutHistorySensor(ZeppSensorBase):
     @property
     def available(self) -> bool:
         """Return True if entity is available."""
-        if not self._is_coordinator_ready():
-            return False
-        workout_data = self._get_section(self._SECTION)
-        return bool(workout_data.get("history"))
+        return self._is_coordinator_ready() and bool(
+            self.coordinator.sorted_workout_history
+        )
 
     @property
     def native_value(self) -> int | None:
         """Return the total workout count."""
-        workout_data = self._get_section(self._SECTION)
-        history = workout_data.get("history", [])
-        return len(history) if history else None
+        return len(self.coordinator.sorted_workout_history) or None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -202,8 +205,7 @@ class WorkoutHistorySensor(ZeppSensorBase):
         Format: "YYYY-MM-DD HH:MM - Sport Name (XX min)"
         """
         # Format sport type
-        sport_type = workout.get("sportType")
-        sport_name = format_sport_type(sport_type) if sport_type else "Unknown"
+        sport_name = _sport_name(workout)
 
         # Format start time
         time_parts = format_timestamp_parts(workout.get("startTime"))

@@ -14,6 +14,9 @@
     },
     "error": {
       "unknown": "Si è verificato un errore sconosciuto"
+    },
+    "abort": {
+      "already_configured": "Un dispositivo con questo nome è già configurato"
     }
   },
   "options": {
@@ -25,9 +28,12 @@
           "base_url": "URL Base Personalizzato"
         },
         "data_description": {
-          "base_url": "URL base personalizzato per il webhook (es. http://192.168.1.100:8123). Lascia vuoto per il rilevamento automatico. Usa questa opzione solo se l'URL del webhook non è corretto."
+          "base_url": "URL base personalizzato per il webhook (es. {example_url}). Lascia vuoto per il rilevamento automatico. Usa questa opzione solo se l'URL del webhook non è corretto."
         }
       }
+    },
+    "error": {
+      "invalid_base_url": "Inserisci un URL completo che inizi con http:// o https://, ad esempio {example_url}"
     }
   }
 }

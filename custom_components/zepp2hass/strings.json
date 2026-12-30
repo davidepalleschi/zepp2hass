@@ -2,15 +2,38 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add Zepp2Hass device",
-        "description": "Enter a name for your Zepp device. This will be used to generate the webhook URL.",
+        "title": "Connect Zepp Device",
+        "description": "Enter a name for your Zepp smartwatch device. Advanced options can be configured later in the integration settings.",
         "data": {
-          "name": "Device name"
+          "name": "Device Name"
+        },
+        "data_description": {
+          "name": "A unique name to identify this device in Home Assistant"
         }
       }
     },
+    "error": {
+      "unknown": "Unknown error occurred"
+    },
     "abort": {
       "already_configured": "A device with this name is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Advanced Options",
+        "description": "Configure advanced webhook settings. Leave empty to use auto-detected URL (recommended).",
+        "data": {
+          "base_url": "Custom Base URL"
+        },
+        "data_description": {
+          "base_url": "Custom base URL for webhook (e.g., {example_url}). Leave empty for auto-detection. Only use this if the webhook URL is incorrect."
+        }
+      }
+    },
+    "error": {
+      "invalid_base_url": "Enter a full URL that starts with http:// or https://, for example {example_url}"
     }
   }
 }

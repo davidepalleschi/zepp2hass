@@ -11,6 +11,7 @@ from homeassistant.components.sensor import SensorStateClass
 from homeassistant.const import PERCENTAGE
 
 from .base import ZeppSensorBase
+from .formatters import to_number
 from ..const import DataSection
 
 if TYPE_CHECKING:
@@ -38,16 +39,20 @@ class BloodOxygenSensor(ZeppSensorBase):
         self._attr_state_class = SensorStateClass.MEASUREMENT
 
     def _get_readings(self) -> list[dict[str, Any]]:
-        """Get blood oxygen readings list.
+        """Get blood oxygen readings that have a usable SpO2 value.
 
         Returns:
             List of reading dicts or empty list if not available
         """
         section = self._get_section(self._SECTION)
         few_hours = section.get("few_hours")
-        if isinstance(few_hours, list) and few_hours:
-            return few_hours
-        return []
+        if not isinstance(few_hours, list):
+            return []
+        return [
+            reading
+            for reading in few_hours
+            if isinstance(reading, dict) and to_number(reading.get("spo2")) is not None
+        ]
 
     @property
     def available(self) -> bool:
@@ -58,4 +63,4 @@ class BloodOxygenSensor(ZeppSensorBase):
     def native_value(self) -> int | None:
         """Return the SpO2 value from the most recent reading."""
         readings = self._get_readings()
-        return readings[-1].get("spo2") if readings else None
+        return to_number(readings[-1]["spo2"]) if readings else None

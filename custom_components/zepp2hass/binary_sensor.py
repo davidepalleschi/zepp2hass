@@ -21,7 +21,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .sensors.formatters import get_nested_value
+from .sensors.formatters import get_nested_value, to_number
 
 if TYPE_CHECKING:
     from .coordinator import ZeppDataUpdateCoordinator
@@ -211,7 +211,11 @@ class ZeppBinarySensor(CoordinatorEntity["ZeppDataUpdateCoordinator"], BinarySen
         Applies the definition's state check function to the raw value.
         """
         value, found = self._get_raw_value()
-        if not found or value is None:
+        if not found:
+            return None
+        if not isinstance(value, bool):
+            value = to_number(value)
+        if value is None:
             return None
         return self._def.is_on_check(value)
 

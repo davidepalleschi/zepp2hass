@@ -7,14 +7,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_WEBHOOK_ID
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import DOMAIN, URL_NOT_CONFIGURED
 
-# Keys to redact from diagnostics output for privacy
+# Keys to redact from diagnostics output for privacy (case-sensitive)
 TO_REDACT = {
+    CONF_WEBHOOK_ID,
+    "nickName",
+    "birth",
+    "uuid",
+    "bleAddr",
+    "btAddr",
+    "wifiAddr",
     "latitude",
     "longitude",
     "location",
@@ -23,6 +31,7 @@ TO_REDACT = {
     "phone",
     "nickname",
     "userid",
+    "userId",
     "user_id",
 }
 
@@ -50,6 +59,9 @@ async def async_get_config_entry_diagnostics(
     if coordinator and coordinator.data:
         coordinator_data = async_redact_data(coordinator.data, TO_REDACT)
 
+    # Whoever knows the webhook URL can send data, so only show if there is one
+    has_url = entry_data.get("webhook_full_url", URL_NOT_CONFIGURED) != URL_NOT_CONFIGURED
+
     # Redact sensitive entry data (webhook_id)
     redacted_entry_data = async_redact_data(dict(entry.data), TO_REDACT)
 
@@ -63,8 +75,7 @@ async def async_get_config_entry_diagnostics(
             "data": redacted_entry_data,
         },
         "webhook": {
-            "url": entry_data.get("webhook_url", "N/A"),
-            "full_url": entry_data.get("webhook_full_url", "N/A"),
+            "url": REDACTED if has_url else "N/A",
         },
         "coordinator": {
             "has_data": coordinator.data is not None if coordinator else False,

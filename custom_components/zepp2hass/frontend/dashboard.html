@@ -40,18 +40,55 @@
     </div>
     
     <script>
-        function copyWebhook() {
-            const url = document.getElementById('webhookUrl').textContent;
-            navigator.clipboard.writeText(url).then(() => {
-                const btn = document.getElementById('copyBtn');
-                const text = document.getElementById('copyText');
+        // navigator.clipboard only exists on HTTPS and localhost
+        function copyWithSelection(text) {
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            let copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch (err) {
+                copied = false;
+            }
+            area.remove();
+            return copied;
+        }
+
+        async function copyToClipboard(text) {
+            if (navigator.clipboard) {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                } catch (err) {
+                    // Permission denied, try the other way
+                }
+            }
+            return copyWithSelection(text);
+        }
+
+        async function copyWebhook() {
+            const urlElement = document.getElementById('webhookUrl');
+            const btn = document.getElementById('copyBtn');
+            const label = document.getElementById('copyText');
+            const copied = await copyToClipboard(urlElement.textContent);
+
+            if (copied) {
                 btn.classList.add('copied');
-                text.textContent = 'Copied!';
-                setTimeout(() => {
-                    btn.classList.remove('copied');
-                    text.textContent = 'Copy';
-                }, 2000);
-            });
+                label.textContent = 'Copied!';
+            } else {
+                // Select the URL so that it can be copied by hand
+                window.getSelection().selectAllChildren(urlElement);
+                label.textContent = 'Press Ctrl+C';
+            }
+            setTimeout(() => {
+                btn.classList.remove('copied');
+                label.textContent = 'Copy';
+            }, 2000);
         }
     </script>
 </body>

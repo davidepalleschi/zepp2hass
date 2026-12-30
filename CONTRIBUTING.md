@@ -7,3 +7,13 @@ Contributions are welcome! 🎉
 3. Commit your changes (`git commit -m 'Add amazing feature'`)
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
+
+
+## Running the tests
+
+The tests need Python 3.14.
+
+```bash
+pip install -r requirements_test.txt
+python -m tests
+```

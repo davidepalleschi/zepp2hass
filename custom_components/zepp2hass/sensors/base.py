@@ -7,15 +7,16 @@ This module provides the foundation for all Zepp sensors:
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from ..const import DOMAIN
 from .definitions import SensorDef, SensorWithTargetDef
-from .formatters import get_nested_value, format_sensor_value
+from .formatters import get_nested_value, format_sensor_value, to_number
 
 if TYPE_CHECKING:
     from ..coordinator import ZeppDataUpdateCoordinator
@@ -104,11 +105,24 @@ class ZeppSensorBase(CoordinatorEntity["ZeppDataUpdateCoordinator"], SensorEntit
             section: Section key (e.g., "device", "user", "workout")
 
         Returns:
-            The section dict or empty dict if not found
+            The section dict or empty dict if not found or malformed
         """
         if not self._data:
             return {}
-        return self._data.get(section, {})
+        value = self._data.get(section)
+        return value if isinstance(value, dict) else {}
+
+    def _valid_or_none(self, value: Any) -> Any:
+        """Return the value if this sensor can report it, otherwise None.
+
+        Home Assistant raises if a sensor with a unit or state class returns
+        text, or if a timestamp sensor returns anything but a datetime.
+        """
+        if self.device_class is SensorDeviceClass.TIMESTAMP:
+            return value if isinstance(value, datetime) else None
+        if self.native_unit_of_measurement or self.state_class:
+            return to_number(value)
+        return value
 
 
 class Zepp2HassSensor(ZeppSensorBase):
@@ -174,7 +188,7 @@ class Zepp2HassSensor(ZeppSensorBase):
                          # Even parent is missing, might be structure mismatch
                          pass
             return None
-        return format_sensor_value(raw_val, self._formatter)
+        return self._valid_or_none(format_sensor_value(raw_val, self._formatter))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -237,12 +251,13 @@ class Zepp2HassSensorWithTarget(ZeppSensorBase):
         current_val, found = self._get_value(self._current_path)
         if not found:
             return None
-        return format_sensor_value(current_val, self._formatter)
+        return self._valid_or_none(format_sensor_value(current_val, self._formatter))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return extra state attributes including target value."""
         target_val, found = self._get_value(self._target_path)
-        if not found or target_val is None:
+        if not found:
             return {}
-        return {"target": format_sensor_value(target_val, self._formatter)}
+        target = self._valid_or_none(format_sensor_value(target_val, self._formatter))
+        return {} if target is None else {"target": target}

@@ -51,7 +51,7 @@ class PAISensor(ZeppSensorBase):
     def native_value(self) -> Any:
         """Return the weekly PAI score."""
         pai_week, found = self._get_value(self._WEEK_PATH)
-        return pai_week if found else None
+        return self._valid_or_none(pai_week) if found else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

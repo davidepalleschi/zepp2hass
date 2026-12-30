@@ -17,6 +17,13 @@ DEFAULT_DEVICE_NAME: Final[str] = "zepp_device"
 # Configuration keys
 CONF_BASE_URL: Final[str] = "base_url"
 
+# Shown on the dashboard when no usable URL is known
+URL_NOT_CONFIGURED: Final[str] = "CONFIGURE_URL_IN_HA_NETWORK_SETTINGS"
+
+# Webhook rate limit per device
+RATE_LIMIT_REQUESTS: Final[int] = 30
+RATE_LIMIT_WINDOW: Final[int] = 60  # seconds
+
 # Data section keys (JSON payload structure)
 class DataSection:
     """Keys for top-level sections in the webhook payload."""

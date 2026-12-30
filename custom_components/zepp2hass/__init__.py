@@ -25,7 +25,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_WEBHOOK_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.network import get_url
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .const import (
     DOMAIN,
@@ -33,8 +33,12 @@ from .const import (
     DEFAULT_MANUFACTURER,
     DEFAULT_MODEL,
     CONF_BASE_URL,
+    RATE_LIMIT_REQUESTS,
+    RATE_LIMIT_WINDOW,
+    URL_NOT_CONFIGURED,
 )
 from .coordinator import ZeppDataUpdateCoordinator
+from .helpers import RateLimiter, normalize_base_url
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,6 +65,34 @@ async def _load_dashboard_template() -> str:
 
 
 
+
+
+def _get_base_url(hass: HomeAssistant, entry: ConfigEntry) -> str | None:
+    """Return the base URL of the webhook.
+
+    Args:
+        hass: Home Assistant instance
+        entry: Config entry of the device
+
+    Returns:
+        The custom base URL from the options if valid, otherwise the URL of
+        this Home Assistant instance, or None if the watch could not reach it
+    """
+    custom_base_url = entry.options.get(CONF_BASE_URL) or entry.data.get(CONF_BASE_URL)
+    if custom_base_url:
+        if base_url := normalize_base_url(custom_base_url):
+            _LOGGER.info("Using custom base URL for webhook: %s", base_url)
+            return base_url
+        _LOGGER.warning(
+            "Ignoring invalid custom base URL %r, it must start with http:// or https://",
+            custom_base_url,
+        )
+
+    try:
+        base_url = get_url(hass, allow_internal=True, allow_external=True, prefer_external=True)
+    except NoURLAvailableError:
+        return None
+    return None if "localhost" in base_url else base_url
 
 
 # --- Entry setup/unload ---
@@ -106,41 +138,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.info("Migrated entry %s: moved base_url from data to options", entry_id)
 
     # Build webhook URL
-    # Check if user provided a custom base URL in options (or data for old entries)
-    custom_base_url = entry.options.get(CONF_BASE_URL, "") or entry.data.get(CONF_BASE_URL, "")
+    webhook_path = f"/api/webhook/{webhook_id}"
+    base_url = _get_base_url(hass, entry)
+    webhook_url = f"{base_url}{webhook_path}" if base_url else None
+    if webhook_url is None:
+        _LOGGER.warning(
+            "No URL for the webhook of %s that the watch can reach. Set one under "
+            "Settings > System > Network or in the options of this integration",
+            device_name,
+        )
 
-    if custom_base_url:
-        # Use custom base URL if provided
-        base_url = custom_base_url.rstrip("/")
-        webhook_path = f"/api/webhook/{webhook_id}"
-        full_webhook_url = f"{base_url}{webhook_path}"
-        _LOGGER.info("Using custom base URL for webhook: %s", base_url)
-    else:
-        # Auto-detect base URL using Home Assistant's network configuration
-        try:
-            base_url = get_url(hass, allow_internal=True, allow_external=True, prefer_external=True)
-        except Exception:
-            base_url = None
-
-        if not base_url or "localhost" in base_url:
-            # You might want to log a warning or show an error in the config_flow
-            # because without a real IP or domain, the watch will never work.
-            full_webhook_url = "CONFIGURE_URL_IN_HA_NETWORK_SETTINGS"
-        else:
-            webhook_path = f"/api/webhook/{webhook_id}"
-            full_webhook_url = f"{base_url}{webhook_path}"
+    # Register device. Child devices refer to it by its registry id.
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry_id,
+        identifiers={(DOMAIN, entry_id)},
+        manufacturer=DEFAULT_MANUFACTURER,
+        model=DEFAULT_MODEL,
+        name=device_name,
+        configuration_url=webhook_url,
+    )
 
     # Initialize components
-    coordinator = ZeppDataUpdateCoordinator(hass, entry, device_name)
-
+    coordinator = ZeppDataUpdateCoordinator(hass, entry, device_name, device.id)
 
     # Store entry data
     hass.data[DOMAIN][entry_id] = {
         "coordinator": coordinator,
         "webhook_id": webhook_id,
         "webhook_path": webhook_path,
-        "webhook_full_url": full_webhook_url,
-
+        "webhook_full_url": webhook_url or URL_NOT_CONFIGURED,
+        "rate_limiter": RateLimiter(RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW),
     }
 
     # Register webhook using Home Assistant's native webhook component
@@ -175,20 +202,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ])
         hass.data[DOMAIN]["_static_registered"] = True
 
-    # Register device
-    device_registry = dr.async_get(hass)
-    device_registry.async_get_or_create(
-        config_entry_id=entry_id,
-        identifiers={(DOMAIN, entry_id)},
-        manufacturer=DEFAULT_MANUFACTURER,
-        model=DEFAULT_MODEL,
-        name=device_name,
-        configuration_url=full_webhook_url,
+    _LOGGER.info(
+        "Registered Zepp2Hass webhook for %s at %s",
+        device_name,
+        webhook_url or webhook_path,
     )
-
-
-
-    _LOGGER.info("Registered Zepp2Hass webhook for %s at %s", device_name, full_webhook_url)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -240,7 +258,19 @@ def _create_webhook_handler(hass: HomeAssistant, entry_id: str):
             return web.Response(text=dashboard_html, content_type="text/html")
 
         # Handle POST requests - process webhook payload
-
+        if retry_after := entry_data["rate_limiter"].check():
+            _LOGGER.debug("Rate limit exceeded for %s", entry_id)
+            return web.json_response(
+                {
+                    "error": "Too many requests",
+                    "message": (
+                        f"Max {RATE_LIMIT_REQUESTS} requests per "
+                        f"{RATE_LIMIT_WINDOW} seconds"
+                    ),
+                },
+                status=429,
+                headers={"Retry-After": str(retry_after)},
+            )
 
         # Parse JSON payload
         try:

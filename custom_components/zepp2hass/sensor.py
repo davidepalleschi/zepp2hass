@@ -27,6 +27,7 @@ from .sensors import (
     WebhookUrlSensor,
     SleepScoreSensor,
     SleepStageDurationSensor,
+    SleepStartSensor,
     RawDataSensor,
     SENSOR_DEFINITIONS,
     SENSORS_WITH_TARGET,
@@ -79,6 +80,7 @@ async def async_setup_entry(
         
         BloodOxygenSensor(coordinator),
         PAISensor(coordinator),
+        SleepStartSensor(coordinator),
         SleepScoreSensor(coordinator),
         SleepStageDurationSensor(coordinator, key="sleep_rem", name="Sleep REM", stage_name="REM_STAGE", icon="mdi:brain"),
         SleepStageDurationSensor(coordinator, key="sleep_light", name="Sleep Light", stage_name="LIGHT_STAGE", icon="mdi:weather-partly-cloudy"),

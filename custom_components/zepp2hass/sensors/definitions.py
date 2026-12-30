@@ -219,15 +219,16 @@ _HEART_RATE_SENSORS: Final[list[SensorDef]] = [
 # --- Sleep Sensors ---
 # Sleep tracking data
 
+# Sleep start is separate because it is resolved relative to sleep end
+SLEEP_START_SENSOR: Final[SensorDef] = SensorDef(
+    json_path="sleep.info.startTime",
+    key="sleep_start",
+    name="Sleep Start",
+    icon="mdi:clock-start",
+    device_class=SensorDeviceClass.TIMESTAMP,
+)
+
 _SLEEP_SENSORS: Final[list[SensorDef]] = [
-    SensorDef(
-        json_path="sleep.info.startTime",
-        key="sleep_start",
-        name="Sleep Start",
-        icon="mdi:clock-start",
-        formatter="format_sleep_time",
-        device_class=SensorDeviceClass.TIMESTAMP,
-    ),
     SensorDef(
         json_path="sleep.info.endTime",
         key="sleep_end",
@@ -388,10 +389,10 @@ _WORKOUT_SESSION_SENSORS: Final[list[SensorDef]] = [
         json_path="workout_session.vertical_speed.parsed",
         key="workout_vertical_speed",
         name="Workout Vertical Speed",
+        # No device class: SensorDeviceClass.SPEED does not accept m/h
         unit="m/h",
         icon="mdi:arrow-up-bold-circle-outline",
         formatter="format_session_metric",
-        device_class=SensorDeviceClass.SPEED,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     SensorDef(

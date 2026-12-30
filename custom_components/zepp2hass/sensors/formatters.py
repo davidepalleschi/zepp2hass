@@ -8,8 +8,9 @@ This module provides:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, date, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from math import isfinite
 from typing import Any, Callable, Protocol, TypeVar
 
 try:
@@ -87,39 +88,32 @@ def get_nested_value(data: dict[str, Any], path: str) -> tuple[Any, bool]:
     return (value, True)
 
 
+# --- Number parsing ---
+
+
+def to_number(value: Any) -> int | float | None:
+    """Return a payload value as a finite number, or None if it is not one.
+
+    Numeric strings are converted. Booleans, placeholders such as "--" and
+    non-finite floats are rejected.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    if isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            try:
+                value = float(value)
+            except ValueError:
+                return None
+    try:
+        return value if isfinite(value) else None
+    except OverflowError:  # int too large to be a float
+        return None
+
+
 # --- Timestamp utilities ---
-
-
-class MidnightCache:
-    """Cache for today's local midnight calculation (invalidated daily)."""
-
-    __slots__ = ("_cached_date", "_cached_today_midnight")
-
-    def __init__(self) -> None:
-        """Initialize empty cache."""
-        self._cached_date: date | None = None
-        self._cached_today_midnight: datetime | None = None
-
-    def get_today_midnight(self) -> datetime:
-        """Get today's local midnight datetime in HA configured timezone.
-
-        Results are cached per day for performance.
-        """
-        now = dt_util.now()
-        today = now.date()
-
-        if self._cached_date == today and self._cached_today_midnight is not None:
-            return self._cached_today_midnight
-
-        today_midnight = dt_util.start_of_local_day(now)
-        self._cached_date = today
-        self._cached_today_midnight = today_midnight
-
-        return today_midnight
-
-
-# Module-level cache instance
-_midnight_cache = MidnightCache()
 
 
 def format_timestamp(timestamp_ms: int | float) -> datetime:
@@ -151,6 +145,7 @@ def format_timestamp_iso(timestamp_ms: int | float | None) -> str | None:
     Returns:
         ISO formatted string or None if invalid
     """
+    timestamp_ms = to_number(timestamp_ms)
     if timestamp_ms is None:
         return None
     try:
@@ -168,6 +163,7 @@ def format_timestamp_parts(timestamp: int | float | None) -> dict[str, str]:
     Returns:
         Dict with 'iso', 'date', and 'time' keys (empty if invalid)
     """
+    timestamp = to_number(timestamp)
     if timestamp is None:
         return {}
 
@@ -230,54 +226,64 @@ def format_birth_date(value: Any) -> str | Any:
     if not isinstance(value, dict):
         return value
 
-    year = value.get("year")
-    month = value.get("month")
-    day = value.get("day")
+    year = to_number(value.get("year"))
+    month = to_number(value.get("month"))
+    day = to_number(value.get("day"))
 
     if year and month and day:
-        return f"{day:02d}/{month:02d}/{year}"
+        return f"{int(day):02d}/{int(month):02d}/{int(year)}"
     return value
 
 
-def format_body_temp(value: Any) -> float | Any:
+def format_body_temp(value: Any) -> float | None:
     """Format body temperature value.
 
     Converts from device units (value * 100) to Celsius if needed.
     """
-    if isinstance(value, (int, float)):
-        if value > 100:
-            return round(value / 100, 2)
-        return round(float(value), 2)
-    return value
+    number = to_number(value)
+    if number is None:
+        return None
+    if number > 100:
+        return round(number / 100, 2)
+    return round(float(number), 2)
 
 
-def format_sleep_time(value: Any) -> datetime | Any:
-    """Format sleep start/end time from minutes since midnight to datetime.
+def format_sleep_time(value: Any, before: datetime | None = None) -> datetime | None:
+    """Convert a sleep time to a timezone-aware local datetime.
 
-    Converts sleep minutes (or epoch timestamps) to Home Assistant's local timezone.
-    If the candidate time today is in the future (> now + 30m), it refers to yesterday.
-    Returns a timezone-aware datetime object for Home Assistant TIMESTAMP sensors.
+    The watch reports a clock time as minutes since midnight, without a date.
+    It is resolved to its latest occurrence that is not after `before`. Times
+    that belong together (sleep start and end, stage start and stop) must be
+    resolved against each other this way, not each against the current time.
+
+    Args:
+        value: Minutes since midnight, or a full Unix timestamp
+        before: Latest allowed result, defaults to 30 minutes from now to
+            tolerate clock differences between the watch and Home Assistant
+
+    Returns:
+        Local datetime, or None if the value is not a valid time
     """
-    if value is None:
+    number = to_number(value)
+    if number is None:
         return None
 
-    if isinstance(value, (int, float)):
-        # Handle full Unix timestamps (in seconds or milliseconds)
-        if value > 10000:
-            return format_timestamp(value)
+    # Handle full Unix timestamps (in seconds or milliseconds)
+    if number > 10000:
+        try:
+            return format_timestamp(number)
+        except ValueError:
+            return None
 
-        # Minutes since midnight (0 to 1440)
-        today_midnight = _midnight_cache.get_today_midnight()
-        candidate_today = today_midnight + timedelta(minutes=int(value))
-        now = dt_util.now()
+    if before is None:
+        before = dt_util.now() + timedelta(minutes=30)
 
-        # If candidate time today is in the future (> now + 30 mins), it belongs to yesterday
-        if candidate_today > now + timedelta(minutes=30):
-            return candidate_today - timedelta(days=1)
-
-        return candidate_today
-
-    return value
+    # Some values count past midnight (e.g. 1880 for 07:20 the next day)
+    minutes = int(number) % 1440
+    candidate = dt_util.start_of_local_day(before) + timedelta(minutes=minutes)
+    if candidate > before:
+        candidate -= timedelta(days=1)
+    return candidate
 
 
 def format_yes_no(value: Any) -> str:
@@ -292,11 +298,13 @@ def format_duration_minutes(duration_ms: int | None) -> int | None:
         duration_ms: Duration in milliseconds
 
     Returns:
-        Duration in minutes or None if input is None
+        Duration in minutes or None if input is not a number
     """
+    duration_ms = to_number(duration_ms)
     if duration_ms is None:
         return None
-    return duration_ms // 60000
+    return int(duration_ms // 60000)
+
 
 def format_workout_state(value: Any) -> str:
     """Format workout state from parsed workout session data.
@@ -374,7 +382,7 @@ def format_session_metric(value: Any) -> Any:
     # This helps with values like "0.00" being returned as float 0.0
     try:
         return float(target_value)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         pass
 
     return target_value

@@ -26,7 +26,7 @@
 
 Zepp2Hass receives data from your Zepp smartwatch via a local webhook endpoint. When you configure the integration, it creates a unique webhook URL that accepts JSON payloads with all your health metrics.
 
-**Rate limiting** is built-in to protect your Home Assistant instance: max 30 requests per 60 seconds per device.
+**Rate limiting** is built-in to protect your Home Assistant instance: max 30 requests per 60 seconds per device. Requests above the limit are answered with HTTP status 429.
 
 ### 🌐 Web Interface
 
@@ -56,6 +56,8 @@ The integration creates multiple sensor types organized by category:
 ---
 
 ## 🚀 Installation
+
+> **Requires Home Assistant 2026.8 or newer.**
 
 ### HACS ⭐
 

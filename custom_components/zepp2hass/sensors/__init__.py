@@ -31,7 +31,7 @@ from .device import DeviceInfoSensor
 from .pai import PAISensor
 from .user import UserInfoSensor
 from .webhook import WebhookUrlSensor
-from .sleep import SleepScoreSensor, SleepStageDurationSensor
+from .sleep import SleepScoreSensor, SleepStageDurationSensor, SleepStartSensor
 from .raw import RawDataSensor
 from .workout import (
     WorkoutHistorySensor,
@@ -72,6 +72,7 @@ __all__ = [
     "WebhookUrlSensor",
     "SleepScoreSensor",
     "SleepStageDurationSensor",
+    "SleepStartSensor",
     "RawDataSensor",
     "WorkoutHistorySensor",
     "WorkoutLastSensor",

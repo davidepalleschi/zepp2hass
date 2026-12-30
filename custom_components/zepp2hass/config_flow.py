@@ -15,6 +15,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.const import CONF_NAME, CONF_WEBHOOK_ID
 
 from .const import DOMAIN, DEFAULT_DEVICE_NAME, CONF_BASE_URL
+from .helpers import normalize_base_url
 
 # Schema for user input form
 STEP_USER_DATA_SCHEMA = vol.Schema({
@@ -106,12 +107,21 @@ class Zepp2HassOptionsFlow(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Manage the options."""
+        errors: dict[str, str] = {}
+
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            base_url = user_input[CONF_BASE_URL].strip()
+            if base_url:
+                base_url = normalize_base_url(base_url)
+            if base_url is not None:
+                return self.async_create_entry(data={CONF_BASE_URL: base_url})
+            errors[CONF_BASE_URL] = "invalid_base_url"
 
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                OPTIONS_SCHEMA, self.config_entry.options
+                OPTIONS_SCHEMA, user_input or self.config_entry.options
             ),
+            errors=errors,
+            description_placeholders={"example_url": "http://192.168.1.100:8123"},
         )
